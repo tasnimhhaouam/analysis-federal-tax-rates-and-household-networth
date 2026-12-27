@@ -1,0 +1,272 @@
+---
+title: "Federal Marginal Tax Rates and Household Net Worth in the United States, 2016–2019"
+subtitle: "EC3301 Project"
+author: "260033812"
+date: "11 December 2026"
+output:
+  html_document:
+    self_contained: true
+  word_document: default
+  pdf_document:
+    keep_tex: true
+---
+
+---
+
+```{r technical-setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+# Packages
+library(dplyr)
+library(ggplot2)
+library(haven)
+library(modelsummary)
+
+# Load data
+cex <- read_dta("cex2016_2019.dta")
+
+# Global settings
+stars <- c("*" = .1, "**" = .05, "***" = .01)
+gof   <- c("nobs", "r.squared")
+```
+
+---
+
+## Report
+
+### Executive summary
+
+- This paper examines the relationship between federal marginal income tax rates and household net worth in the United States, using Consumer Expenditure Survey data from 2016 to 2019.
+- The analysis uses a sample of 22,441 households and measures taxation using the federal marginal tax rate calculated by TAXSIM.
+- The unconditional regression shows a positive and statistically significant association between marginal tax rates and net worth. However, this association becomes statistically insignificant after controlling for household characteristics.
+- The results therefore provide limited evidence of an independent relationship between federal marginal tax rates and household wealth. The observational design does not allow this relationship to be interpreted as causal.
+
+### Introduction
+
+Household wealth is an important determinant of economic security and long-term living standards. Understanding how taxation relates to wealth accumulation is therefore relevant to debates about the distribution and economic effects of taxation. This paper investigates the relationship between federal marginal income tax rates and household net worth in the United States between 2016 and 2019.
+
+The relationship between taxation and wealth is not necessarily straightforward. Higher marginal tax rates may affect incentives to save, invest and accumulate assets. However, tax rates also depend on household income and other characteristics that are themselves associated with wealth. Consequently, a positive correlation between tax rates and wealth does not necessarily imply that higher taxes cause households to accumulate more wealth.
+
+The existing literature highlights several relevant mechanisms. Saez, Slemrod and Giertz (2012) review the empirical challenges involved in estimating behavioural responses to marginal tax rates. Gruber and Saez (2002) show that estimated responses to taxation depend on the empirical specification and the treatment of income. Research focusing directly on wealth taxation finds that tax changes can affect wealth accumulation, although the magnitude of these effects may differ across the wealth distribution (Jakobsen et al., 2020). Saez and Zucman (2016) also document the importance of wealth concentration in the United States.
+
+This paper contributes a descriptive and regression-based analysis using household-level data. It examines whether the relationship between federal marginal tax rates and net worth remains after accounting for observable household characteristics. The central research question is: **Is a higher federal marginal income tax rate associated with greater household net worth?** The analysis distinguishes between unconditional and conditional associations, while recognising the limitations of identifying a causal effect using observational data.
+
+### Data cleaning, measurement, and sample selection
+
+The analysis uses the 2016–2019 Consumer Expenditure Survey dataset, with federal marginal tax rates calculated using TAXSIM. The outcome variable is household net worth, measured as net financial assets plus property equity. The treatment variable is the federal marginal tax rate for the current year (`mtr_fed_cy`).
+
+The initial dataset contains 23,533 observations. The cleaning procedure excludes observations with missing region information and observations with non-positive gross income. The latter restriction is necessary because gross income is used in the construction of income-related measures and in the empirical analysis. The resulting cleaned dataset contains 22,565 observations.
+
+The federal marginal tax rate is expressed in percentage points by multiplying `mtr_fed_cy` by 100. This makes the regression coefficient interpretable as the change in net worth associated with a one-percentage-point difference in the marginal tax rate. This measure should be distinguished from the average tax rate, which relates total tax paid to income.
+
+The estimation sample additionally excludes observations with missing values for net worth or the household characteristics used in the regressions. This produces a final sample of 22,441 observations. Gross income is transformed using the natural logarithm to account for its skewed distribution. Age is also included in both linear and squared form to allow for a non-linear relationship between age and wealth. Education, region and survey year are treated as categorical variables.
+
+These restrictions provide a consistent estimation sample across the regression specifications. However, excluding observations with missing information may affect the representativeness of the final sample, which should be considered when interpreting the results.
+
+```{r data-cleaning, include=FALSE}
+cex_clean <- cex %>%
+  filter(
+    !is.na(region),
+    inc_gross > 0
+  )
+```
+
+```{r create-analysis-sample, include=FALSE}
+analysis_sample <- cex_clean %>%
+  filter(
+    !is.na(net_worth),
+    !is.na(mtr_fed_cy),
+    !is.na(age_ref),
+    !is.na(fam_size),
+    !is.na(educ_ref),
+    !is.na(region),
+    !is.na(release_year),
+    !is.na(inc_gross),
+    inc_gross > 0
+  ) %>%
+  mutate(
+    fed_mtr_pp = 100 * mtr_fed_cy,
+    log_gross_income = log(inc_gross),
+    age_squared = age_ref^2
+  )
+```
+
+## Descriptive Evidence and Determinants of Tax Rates
+
+### Descriptive statistics
+
+Table 1 reports descriptive statistics for the main variables used in the regression analysis. The estimation sample contains 22,441 households. Monetary variables are measured in US dollars, while the federal marginal tax rate is expressed as a proportion.
+
+| Variable | Observations | Mean | Standard deviation | Median |
+|:--|--:|--:|--:|--:|
+| Net worth (USD) | 22,441 | 248,197.16 | 548,549.39 | 71,207.00 |
+| Financial assets (USD) | 22,441 | 102,157.21 | 386,457.31 | 100.00 |
+| Gross income (USD) | 22,441 | 75,909.15 | 77,487.94 | 52,151.40 |
+| Federal marginal tax rate | 22,441 | 0.10 | 0.19 | 0.15 |
+
+The substantial difference between mean and median net worth indicates considerable dispersion in household wealth. The mean federal marginal tax rate is 10%, while its median is 15%.
+
+### Unconditional relationship between wealth and taxation
+
+Figure 1 illustrates the unconditional relationship between household net worth and the federal marginal tax rate. The fitted line provides a descriptive indication of the association between these variables.
+
+
+```{r wealth-tax-relationship, echo=FALSE, warning=FALSE, message=FALSE}
+ggplot(
+  analysis_sample,
+  aes(x = fed_mtr_pp, y = net_worth)
+) +
+  geom_point(alpha = 0.15) +
+  geom_smooth(method = "lm", se = TRUE) +
+  coord_cartesian(
+    xlim = quantile(analysis_sample$fed_mtr_pp, c(0.01, 0.99), na.rm = TRUE),
+    ylim = quantile(analysis_sample$net_worth, c(0.01, 0.99), na.rm = TRUE)
+  ) +
+  labs(
+    title = "Figure 1: Net Worth and Federal Marginal Tax Rate",
+    x = "Federal marginal tax rate (percentage points)",
+    y = "Net worth (USD)"
+  ) +
+  theme_minimal()
+```
+
+The unconditional regression indicates a positive association between the federal marginal tax rate and net worth. However, this relationship should not be interpreted as causal, since household characteristics may influence both wealth and tax rates.
+
+### Selection into treatment
+
+Since the federal marginal tax rate is a continuous treatment variable, selection into treatment can be examined by studying its correlations with household characteristics. Gross income, age, family size and net worth are relevant characteristics to consider.
+
+```{r tax-rate-correlations, echo=FALSE}
+selection_correlations <- analysis_sample %>%
+  summarise(
+    `Gross income` = cor(fed_mtr_pp, inc_gross),
+    `Age` = cor(fed_mtr_pp, age_ref),
+    `Family size` = cor(fed_mtr_pp, fam_size),
+    `Net worth` = cor(fed_mtr_pp, net_worth)
+  ) %>%
+  tidyr::pivot_longer(
+    everything(),
+    names_to = "Characteristic",
+    values_to = "Correlation"
+  )
+
+knitr::kable(
+  selection_correlations,
+  digits = 3,
+  caption = "Table 2: Correlations with the Federal Marginal Tax Rate"
+)
+```
+
+These correlations provide descriptive evidence about the characteristics associated with differences in marginal tax rates. They help identify potential sources of selection into treatment, but do not establish causal relationships.
+
+
+## Empirical strategy
+
+The empirical analysis examines the relationship between household net worth and the federal marginal tax rate using ordinary least squares (OLS). The dependent variable is household net worth, measured in US dollars. The main explanatory variable is the federal marginal tax rate, expressed in percentage points.
+
+The analysis estimates three specifications. The first model captures the unconditional association between the federal marginal tax rate and net worth:
+
+\[
+NetWorth_i = \alpha + \beta_1 FederalMTR_i + \varepsilon_i
+\]
+
+The second model adds household characteristics to account for observable differences between households:
+
+\[
+\begin{aligned}
+NetWorth_i =\ &\alpha + \beta_1 FederalMTR_i
++ \beta_2 \log(GrossIncome_i)\\
+&+ \beta_3 Age_i + \beta_4 Age_i^2
++ \beta_5 FamilySize_i\\
+&+ \gamma Education_i + \delta Region_i
++ \lambda Year_i + \varepsilon_i
+\end{aligned}
+\]
+
+Education, region and survey year are included as categorical variables. Age enters both linearly and quadratically to allow the relationship between age and wealth to be non-linear. Log gross income is included to account for differences in household income.
+
+The third model additionally controls for the state marginal tax rate. This allows the analysis to examine whether the estimated association with the federal marginal tax rate changes when state-level marginal taxation is taken into account.
+
+All three models use the same estimation sample of 22,441 observations. Heteroskedasticity-robust HC1 standard errors are reported because the variance of the regression error may differ across households. This adjustment provides more reliable inference under heteroskedasticity, although it does not address omitted-variable bias or endogeneity.
+
+The analysis does not establish a fully credible causal identification strategy. TAXSIM provides simulated tax calculations, but the use of simulated tax rates alone does not guarantee exogenous variation. Tax rates may still depend on household income and other characteristics associated with wealth. A causal interpretation would require additional assumptions or a valid source of exogenous variation that cannot be established by these OLS specifications alone. The coefficients are therefore interpreted as conditional associations rather than causal effects.
+
+## Discussion of results
+
+Table 3 reports the estimates from the three OLS specifications. The first model shows a positive and statistically significant unconditional association between the federal marginal tax rate and household net worth. Its coefficient is approximately 4,071. This means that a one-percentage-point higher federal marginal tax rate is associated with approximately $4,071 greater net worth in the unconditional specification.
+
+However, this association becomes substantially smaller after household characteristics are included. In Model 2, the coefficient falls to approximately $285 and is no longer statistically significant at conventional levels. This change suggests that observable differences between households account for much of the positive unconditional relationship. In particular, gross income and age are strongly associated with net worth in the controlled specification.
+
+Model 3 adds the state marginal tax rate. The estimated federal marginal tax rate coefficient falls further, to approximately $120, and remains statistically insignificant. The state marginal tax rate has a positive coefficient of approximately $2,587 and is statistically significant at the 5% level. However, this coefficient should also be interpreted as an association rather than a causal effect.
+
+The explanatory power of the models also changes when controls are introduced. The R-squared increases from approximately 0.019 in Model 1 to 0.168 in Model 2 and 0.169 in Model 3. This indicates that the household characteristics included in the second model explain additional variation in net worth. Adding the state marginal tax rate contributes relatively little additional explanatory power.
+
+Overall, the results do not provide statistically significant evidence of an independent association between the federal marginal tax rate and household net worth once the included controls are taken into account. The difference between the unconditional and conditional estimates highlights the importance of accounting for household characteristics when examining the relationship between taxation and wealth.
+
+Several limitations should be considered. First, the analysis uses observational household data, so unobserved characteristics may influence both marginal tax rates and net worth. Second, gross income may itself be affected by taxation, meaning that controlling for it could alter the relationship being estimated. Third, the use of TAXSIM-calculated marginal tax rates does not, by itself, solve the endogeneity problem. Finally, net worth varies considerably across households, and robust standard errors address heteroskedasticity but do not eliminate the influence of extreme observations.
+
+Consequently, the findings should not be interpreted as evidence that increasing federal marginal tax rates causes household wealth to rise or fall. They instead show that the positive unconditional relationship is substantially reduced after accounting for observable household characteristics.
+
+```{r regression-results, echo=FALSE, message=FALSE, warning=FALSE}
+# Model 1: Unconditional relationship
+model_1 <- lm(
+  net_worth ~ fed_mtr_pp,
+  data = analysis_sample
+)
+
+# Model 2: Add household controls
+model_2 <- lm(
+  net_worth ~ fed_mtr_pp +
+    log_gross_income +
+    age_ref +
+    age_squared +
+    fam_size +
+    factor(educ_ref) +
+    factor(region) +
+    factor(release_year),
+  data = analysis_sample
+)
+
+# Model 3: Add the state marginal tax rate
+model_3 <- lm(
+  net_worth ~ fed_mtr_pp +
+    I(100 * mtr_state_cy) +
+    log_gross_income +
+    age_ref +
+    age_squared +
+    fam_size +
+    factor(educ_ref) +
+    factor(region) +
+    factor(release_year),
+  data = analysis_sample
+)
+
+# Compare the three models using HC1 robust standard errors
+modelsummary(
+  list(
+    "Unconditional" = model_1,
+    "With household controls" = model_2,
+    "With state tax rate" = model_3
+  ),
+  vcov = "HC1",
+  stars = stars,
+  gof_map = gof,
+  fmt = 2,
+  output = "markdown",
+  title = "Table 3: Regression Results"
+)
+```
+
+
+
+---
+\clearpage
+## Bibliography
+
+Gruber, J. and Saez, E. (2002). The elasticity of taxable income: evidence and implications. Journal of Public Economics, 84(1), pp. 1–32. https://doi.org/10.1016/S0047-2727(01)00085-8
+
+Jakobsen, K., Jakobsen, K., Kleven, H. and Zucman, G. (2020). Wealth taxation and wealth accumulation: theory and evidence from Denmark. Quarterly Journal of Economics, 135(1), pp. 329–388. https://doi.org/10.1093/qje/qjz032
+
+Saez, E., Slemrod, J. and Giertz, S.H. (2012). The elasticity of taxable income with respect to marginal tax rates: a critical review. Journal of Economic Literature, 50(1), pp. 3–50. https://doi.org/10.1257/jel.50.1.3
+
+Saez, E. and Zucman, G. (2016). Wealth inequality in the United States since 1913: evidence from capitalized income tax data. Quarterly Journal of Economics, 131(2), pp. 519–578. https://doi.org/10.1093/qje/qjw004
